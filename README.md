@@ -1,0 +1,54 @@
+# Retrospective time-resolved analysis of continuous-loading in situ X-ray CT
+
+Analysis code for the manuscript *Retrospective time-resolved analysis of continuous-loading in situ X-ray computed tomography with quantified crack detection limits: application to an open-hole SiC/SiC composite at 1000 °C* (Y. Xu and B. Ao, submitted).
+
+The code works on laboratory in situ CT scans acquired while the specimen is loaded continuously. It
+
+1. assigns a time to every projection and detects an abrupt event (e.g. fracture) directly in the projections;
+2. reconstructs each 360° scan as sliding short-scan windows (FDK with Parker weights) so that a window can end just before the event;
+3. registers windows of consecutive scans and forms difference volumes inside a geometric analysis mask;
+4. inserts synthetic cracks of known opening in the projection domain, reconstructs them with the same code and derives the probability of detection (POD);
+5. converts measured difference signals into equivalent-opening upper bounds;
+6. measures the hole and section geometry, and the fracture-surface topography of the broken halves.
+
+No measured data are included. The data are available from the authors on reasonable request (see the Data availability statement of the article).
+
+## Requirements
+
+Python 3 with `numpy`, `scipy`, `pandas`, `matplotlib`, `tifffile` and `torch` (`pip install -r requirements.txt`). Reconstruction and synthetic-crack insertion use PyTorch and run much faster on a CUDA GPU; `python src/insitu_recon.py check` reports the PyTorch / CUDA status.
+
+`insitu_recon.py` reads the TESCAN UniTOM HR (Acquila) file layout of the in situ scans; `fracture_surface.py` reads headerless 16-bit raw volumes with a `Reconstruct.txt` file (post-fracture scans). Other layouts need an adapted reader.
+
+## Pipeline
+
+All scripts take `--help`. Default paths are relative to the working directory: raw scans in `data/insitu_scans`, results in `results_*` folders. Run from the repository root with `src` on the path (or from inside `src`).
+
+| Step | Command | Output |
+|---|---|---|
+| Time base and event detection | `python src/insitu_recon.py timeline --data data/insitu_scans --out results_v3` | `timeline.json`, `timeline_scans.csv` |
+| Short-scan window reconstruction | `python src/insitu_recon.py recon --data data/insitu_scans --out results_v3` | window volumes `<scan>_<window>_p<first>-<last>.tif` + `.json` |
+| Hole and section geometry | `python src/hole_measure.py --dir results_v3 --out results_hole` | `hole_summary.*`, `hole_rows_<window>.csv` |
+| Analysis mask (check figures) | `python src/specimen_mask.py --dir results_v3 --out results_mask` | mask QC figures |
+| Difference series (steps, controls, post-fracture) | `python src/series_analysis.py --dir results_v3 --out results_v3/series_v5` | per-comparison slice profiles, `series_summary.csv` |
+| Hole-wall check of the registration | `python src/hole_wall_change.py --dir results_v3 --out results_holewall_v3 --kinds step-matched control` | wall-displacement terms per comparison |
+| Self-test of projector and reconstruction | `python src/crack_pod.py selftest` | console report |
+| Probability of detection | `python src/crack_pod.py pod --dir results_v3 --data data/insitu_scans --out results_pod_v5 --surfaces planar measured --fracture-dir results_fracture_v2 --control-orientation step` | `pod_summary.json`, `pod_trials.csv`, `pairs/`, `kernels/` |
+| Window length vs detectability | `python src/crack_pod.py tradeoff --dir results_v3 --data data/insitu_scans --out results_tradeoff_v4` | `tradeoff.json`, `tradeoff.csv` |
+| Equivalent-opening upper bounds | `python src/bound_response.py --dir results_v3 --kernels results_pod_v5/kernels --series results_v3/series_v5 --out results_bounds` | `response.json`, `bounds.csv` |
+| Hole voxels in the mask (check) | `python src/hole_mask_check.py --dir results_v3 --hole-dir results_hole --out results_holemask` | `hole_mask_check.csv` |
+| Fracture surfaces of both halves | `python src/fracture_pair.py --root data/post_fracture --kv 110 --out results_fracture_v2` | height maps, roughness statistics |
+| Mating of the halves | `python src/fracture_mate.py --dir results_fracture_v2 --out results_fracture_mate` | `mate_summary.json` |
+
+Notes
+
+- `crack_pod.py pod --control-orientation step` builds the controls in the same subtraction order and angular offset as the step comparisons (window *j* of scan *k* minus the last window of scan *k*). This is the setting used in the article; the default `within` reproduces earlier runs.
+- All synthetic cracks are inserted into copies of the data in memory; measured projections and volumes are never modified.
+- `mask_diag.py` and `export_slab.py` are diagnostic tools used during development; `specimen_drawing.py` draws the specimen figure.
+
+## AI disclosure
+
+The analysis code was developed with the assistance of Claude (Anthropic); the authors reviewed, tested and validated all code and results.
+
+## Licence
+
+MIT, see `LICENSE`.
