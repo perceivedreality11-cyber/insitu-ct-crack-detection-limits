@@ -38,6 +38,7 @@ All scripts take `--help`. Default paths are relative to the working directory: 
 | Window length vs detectability | `python src/crack_pod.py tradeoff --dir results_v3 --data data/insitu_scans --out results_tradeoff_v4` | `tradeoff.json`, `tradeoff.csv` |
 | Equivalent-opening upper bounds | `python src/bound_response.py --dir results_v3 --kernels results_pod_v5/kernels --series results_v3/series_v5 --out results_bounds` | `response.json`, `bounds.csv` |
 | Upper bounds with blurred kernels | `python src/bound_response.py --dir results_v3 --kernels results_pod_v6/kernels --kernel-tag _blur0.80x0.80 --series results_v3/series_v5 --out results_bounds_blur` | `response.json`, `bounds.csv` |
+| Thermocouple contribution to mismatched comparisons (check) | `python src/thermocouple_check.py --scan data/insitu_scans/0004_0 --dir results_v3 --out results_thermocouple` | `tc_projections.npz`, `tc_volumes.npz` |
 | Hole voxels in the mask (check) | `python src/hole_mask_check.py --dir results_v3 --hole-dir results_hole --out results_holemask` | `hole_mask_check.csv` |
 | Fracture surfaces of both halves | `python src/fracture_pair.py --root data/post_fracture --kv 110 --out results_fracture_v2` | height maps, roughness statistics |
 | Mating of the halves | `python src/fracture_mate.py --dir results_fracture_v2 --out results_fracture_mate` | `mate_summary.json` |
