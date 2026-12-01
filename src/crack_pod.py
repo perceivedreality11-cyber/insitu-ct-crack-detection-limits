@@ -242,11 +242,16 @@ def splat_projections(el, scan, geo, idx, rows, ncols, device, chunk=16):
     return out.view(len(idx), nr, ncols).cpu().numpy()
 
 
-def reconstruct_delta(el, scan, geo, idx, z_list, crop, det_shape, device, rargs, full_scan=False):
-    """Crack-only volume: projections of the elements -> the unmodified insitu_recon.reconstruct."""
+def reconstruct_delta(el, scan, geo, idx, z_list, crop, det_shape, device, rargs, full_scan=False, blur=(0.0, 0.0)):
+    """Crack-only volume: projections of the elements -> the unmodified insitu_recon.reconstruct.
+    blur = (sigma_rows, sigma_columns) in detector pixels: Gaussian blur of the crack-only projections
+    (focal spot + detector) applied before the reconstruction; (0, 0) = no blur (versions <= 5)."""
     nrows, ncols = det_shape
     rows = geo.rows_needed(min(z_list), max(z_list), crop, nrows)
     dP = splat_projections(el, scan, geo, idx, rows, ncols, device)
+    if blur[0] > 0 or blur[1] > 0:
+        from scipy.ndimage import gaussian_filter
+        dP = gaussian_filter(dP, sigma=(0.0, float(blur[0]), float(blur[1])), mode="constant").astype(np.float32)
     orig = ir.load_window
     orig_log = ir.log
 
@@ -626,8 +631,17 @@ def cmd_pod(args):
             c = [coverage[f"{sname}|{site}|{nm}"]["signal_fraction_analysed"] for site in S["sites"]]
             log(f"  crack signal inside the analysed region, {sname} {nm}: " + ", ".join(
                 f"slice {st}: {100 * x:.0f} %" for st, x in zip(S["sites"], c)))
+    blur = (float(args.blur_sigma_row_px if args.blur_sigma_row_px is not None else args.blur_sigma_px),
+            float(args.blur_sigma_px))
+    btag = "" if blur == (0.0, 0.0) else f"_blur{blur[0]:.2f}x{blur[1]:.2f}"
+    if btag:
+        log(f"crack-only projections blurred with a Gaussian of sigma {blur[0]:.2f} (rows) x {blur[1]:.2f} (columns) "
+            "detector pixels before reconstruction")
     config = dict(version=5, registration='least squares, cross-section incl. faces', mask=getattr(args, 'mask_method', 'geometric'), surfaces={k: v["sites"] for k, v in surf.items()}, shapes=names, openings=np.round(openings, 6).tolist(),
                   w_ref_um=args.w_ref_um, k=args.k, smooth=args.smooth, core=list(args.core), kernel_ref=kref)
+    config_ctrl = dict(config)          # controls carry no crack: independent of the blur, re-usable
+    if btag:
+        config["blur_px"] = list(blur)
 
     # ---- kernels -------------------------------------------------------------------------
     types = {}
@@ -638,7 +652,7 @@ def cmd_pod(args):
     rargs = SimpleNamespace(pad=args.pad, zchunk=16, batch=8)
 
     def kernel(sname, wk, site, ri):
-        f = kdir / f"K_{sname}_p{wk[0]:04d}-{wk[1]:04d}_z{site}_ring{ri}.npz"
+        f = kdir / f"K_{sname}_p{wk[0]:04d}-{wk[1]:04d}_z{site}_ring{ri}{btag}.npz"
         if f.exists():
             return np.load(f)["K"].astype(np.float32)
         sc_name = types[wk]
@@ -654,9 +668,10 @@ def cmd_pod(args):
         if len(el) == 0:
             K = np.zeros((len(z_list), crop[1] - crop[0], crop[3] - crop[2]), np.float32)
         else:
-            K = reconstruct_delta(el, sc, geo, list(range(wk[0], wk[1] + 1)), z_list, crop, det, device, rargs)
+            K = reconstruct_delta(el, sc, geo, list(range(wk[0], wk[1] + 1)), z_list, crop, det, device, rargs,
+                                  blur=blur)
         np.savez_compressed(f, K=K.astype(np.float16), site=site, window=np.array(wk), ring=ri,
-                            w_ref_um=args.w_ref_um, n_elements=len(el))
+                            w_ref_um=args.w_ref_um, n_elements=len(el), blur_px=np.array(blur))
         log(f"  kernel {sname}, window {wk[0]}-{wk[1]}, site {site}, ring {ri}: {len(el)} elements, "
             f"min {K.min():+.4f} 1/mm, {time.time() - t0:.1f} s")
         return K.astype(np.float16).astype(np.float32)
@@ -689,10 +704,10 @@ def cmd_pod(args):
                         kept = (rows[-1], Kc.copy(), Ksh, i0, St, S)
         return rows, kept
 
-    def cached(f):
+    def cached(f, cfg=None):
         if f.exists() and not args.redo:
             d = json.loads(f.read_text(encoding="utf-8"))
-            if d.get("config") == clean(config):
+            if d.get("config") == clean(config if cfg is None else cfg):
                 return d
         return None
 
@@ -701,11 +716,11 @@ def cmd_pod(args):
     nulls = []
     for ci, (ref_tag, tgt_tag) in enumerate(controls):
         f = cache / f"control__{tgt_tag}__minus__{ref_tag}.json"
-        d = cached(f)
+        d = cached(f, config_ctrl)
         if d is None:
             log(f"control {ci + 1}/{len(controls)}: {tgt_tag} minus {ref_tag}")
             B = pair_baseline(args, folder, mu_range, ref_tag, tgt_tag)
-            d = dict(config=config, reference=ref_tag, target=tgt_tag, **null_statistics(B, args),
+            d = dict(config=config_ctrl, reference=ref_tag, target=tgt_tag, **null_statistics(B, args),
                      local=evaluate(B, [0.0])[0])
             f.write_text(json.dumps(clean(d)), encoding="utf-8")
             del B
@@ -775,7 +790,7 @@ def cmd_pod(args):
     summ = dict(note="All cracks are SYNTHETIC, inserted in the projection domain. Openings up to about one voxel; "
                      f"responses scale linearly with opening (voxel {vox * 1e3:.2f} um). null/None = not detected "
                      "within the range tested.",
-                kernel_reference=kref, hole=hole, hole_radius_vox=r_h, shapes=names, openings_um=openings.tolist(),
+                kernel_reference=kref, blur_px_rows_columns=list(blur), hole=hole, hole_radius_vox=r_h, shapes=names, openings_um=openings.tolist(),
                 w_ref_um=args.w_ref_um, surfaces={k: dict(sites=v["sites"], relief=v["info"]) for k, v in surf.items()},
                 decision_rules=dict(
                     **{"global": "REPORTED. Statistic above its most extreme value anywhere in the core slices of the "
@@ -1007,6 +1022,16 @@ def cmd_selftest(args):
             log(f"rot {rot:+d} / parker {psign:+d}, {name}: integral {tot / exp:.3f} of expected; centroid slice {zc:.2f} (true {z0}), "
                 f"row {rc:.2f} (true {r_c}), col {cc_:.2f} (true {c_c}); peak {K.min():+.4f} 1/mm  "
                 f"[{'OK' if good else 'FAIL'}]")
+        # projection-domain blur: the integral is kept, the peak drops, the centroid stays
+        Kb = reconstruct_delta(el, sc, geo, list(range(40, 40 + Lmin)), z_list, crop, (96, N), device, rargs,
+                               blur=(1.0, 1.0))
+        Ku = reconstruct_delta(el, sc, geo, list(range(40, 40 + Lmin)), z_list, crop, (96, N), device, rargs)
+        ratio = Kb.sum() / Ku.sum()
+        pz_b, pz_u = Kb.sum((1, 2)).min(), Ku.sum((1, 2)).min()
+        good = abs(ratio - 1) < 0.03 and pz_b > pz_u
+        ok &= good
+        log(f"rot {rot:+d}: blur sigma 1 px keeps {ratio:.3f} of the integral; slice-sum peak {pz_b / pz_u:.2f} of the "
+            f"unblurred one [{'OK' if good else 'FAIL'}]")
     # order-statistic bound: with n = 29 the largest value is the 90/95 bound (classical 29-of-29 rule)
     r = pod_summary(np.arange(1, 30, dtype=float), np.arange(29) % 7, np.random.default_rng(0), 200)
     good = r["a90_95_rank"] == 29
@@ -1043,6 +1068,9 @@ def main():
         p.add_argument("--ss", type=int, default=2, help="sheet elements per voxel edge")
         p.add_argument("--kernel-half", type=int, default=10, help="slices kept on each side of the crack plane")
         p.add_argument("--hole-d-mm", type=float, help="hole diameter (default: results_hole, else estimated)")
+        p.add_argument("--blur-sigma-px", type=float, default=0.0,
+                       help="Gaussian blur (sigma, detector px) of the crack-only projections; 0 = none")
+        p.add_argument("--blur-sigma-row-px", type=float, default=None, help="sigma along detector rows (default: same)")
 
     p = sub.add_parser("pod"); common(p)
     p.add_argument("--surfaces", nargs="+", choices=("planar", "measured"), default=["planar"],

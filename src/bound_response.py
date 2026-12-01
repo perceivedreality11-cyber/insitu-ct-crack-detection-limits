@@ -39,7 +39,7 @@ def slice_mean_response(K, mask_slab, w_ref_um):
 def kernel_responses(args, mask, z_first):
     out = {}
     for surf in ("planar", "measured"):
-        files = [Path(args.kernels) / f"K_{surf}_{args.window}_z{args.site}_ring{i}.npz" for i in range(4)]
+        files = [Path(args.kernels) / f"K_{surf}_{args.window}_z{args.site}_ring{i}{args.kernel_tag}.npz" for i in range(4)]
         if not all(f.exists() for f in files):
             print(f"  {surf}: kernels missing, skipped")
             continue
@@ -96,6 +96,7 @@ def main():
     p.add_argument("--ref", default="0004_0_w02_p0490-1046", help="window volume that defines the analysis mask")
     p.add_argument("--kernels", default=r"results_pod_v3/kernels")
     p.add_argument("--window", default="p0490-1046")
+    p.add_argument("--kernel-tag", default="", help="suffix of blurred kernels, e.g. _blur0.80x0.80")
     p.add_argument("--site", type=int, default=446)
     p.add_argument("--series", default=r"results_v3/series_v5")
     p.add_argument("--out", default=r"results_bounds")

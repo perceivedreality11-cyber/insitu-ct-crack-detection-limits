@@ -33,8 +33,11 @@ All scripts take `--help`. Default paths are relative to the working directory: 
 | Hole-wall check of the registration | `python src/hole_wall_change.py --dir results_v3 --out results_holewall_v3 --kinds step-matched control` | wall-displacement terms per comparison |
 | Self-test of projector and reconstruction | `python src/crack_pod.py selftest` | console report |
 | Probability of detection | `python src/crack_pod.py pod --dir results_v3 --data data/insitu_scans --out results_pod_v5 --surfaces planar measured --fracture-dir results_fracture_v2 --control-orientation step` | `pod_summary.json`, `pod_trials.csv`, `pairs/`, `kernels/` |
+| POD with detector and focal-spot blur | `python src/blur_estimate.py --scan data/insitu_scans/0004_0 --out results_blur`, then the POD command above with `--out results_pod_v6 --kernel-dir results_pod_v6/kernels --blur-sigma-px 0.8` | `blur_estimate.json`, `edge_spread.png`; `results_pod_v6` |
+| Confidence bounds of the detection limits | `python src/pod_ci.py --trials results_pod_v5/pod_trials.csv --out results_pod_v5/pod_ci.csv` | `pod_ci.csv` (a50, a90, a90/95, Clopper–Pearson intervals) |
 | Window length vs detectability | `python src/crack_pod.py tradeoff --dir results_v3 --data data/insitu_scans --out results_tradeoff_v4` | `tradeoff.json`, `tradeoff.csv` |
 | Equivalent-opening upper bounds | `python src/bound_response.py --dir results_v3 --kernels results_pod_v5/kernels --series results_v3/series_v5 --out results_bounds` | `response.json`, `bounds.csv` |
+| Upper bounds with blurred kernels | `python src/bound_response.py --dir results_v3 --kernels results_pod_v6/kernels --kernel-tag _blur0.80x0.80 --series results_v3/series_v5 --out results_bounds_blur` | `response.json`, `bounds.csv` |
 | Hole voxels in the mask (check) | `python src/hole_mask_check.py --dir results_v3 --hole-dir results_hole --out results_holemask` | `hole_mask_check.csv` |
 | Fracture surfaces of both halves | `python src/fracture_pair.py --root data/post_fracture --kv 110 --out results_fracture_v2` | height maps, roughness statistics |
 | Mating of the halves | `python src/fracture_mate.py --dir results_fracture_v2 --out results_fracture_mate` | `mate_summary.json` |
@@ -42,6 +45,7 @@ All scripts take `--help`. Default paths are relative to the working directory: 
 Notes
 
 - `crack_pod.py pod --control-orientation step` builds the controls in the same subtraction order and angular offset as the step comparisons (window *j* of scan *k* minus the last window of scan *k*). This is the setting used in the article; the default `within` reproduces earlier runs.
+- `crack_pod.py pod --blur-sigma-px` blurs the crack-only projections with a Gaussian (detector pixels) before reconstruction. The value 0.8 px is the upper estimate from `blur_estimate.py`. Control comparisons carry no crack and are re-used from an unblurred run if their cache files are copied into the new `pairs/` folder.
 - All synthetic cracks are inserted into copies of the data in memory; measured projections and volumes are never modified.
 - `mask_diag.py` and `export_slab.py` are diagnostic tools used during development; `specimen_drawing.py` draws the specimen figure.
 
