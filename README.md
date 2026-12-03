@@ -1,6 +1,6 @@
 # Retrospective time-resolved analysis of continuous-loading in situ X-ray CT
 
-Analysis code for the manuscript *Retrospective time-resolved analysis of continuous-loading in situ X-ray computed tomography with quantified crack detection limits: application to an open-hole SiC/SiC composite at 1000 °C* (Y. Xu and B. Ao, submitted).
+Analysis code for the manuscript "Retrospective time-resolved analysis of continuous-loading in situ X-ray computed tomography with quantified crack detection limits: application to an open-hole SiC/SiC composite at 1000 °C" (Y. Xu and B. Ao, submitted).
 
 The code works on laboratory in situ CT scans acquired while the specimen is loaded continuously. It
 
@@ -21,13 +21,13 @@ Python 3 with `numpy`, `scipy`, `pandas`, `matplotlib`, `tifffile` and `torch` (
 
 ## Pipeline
 
-All scripts take `--help`. Default paths are relative to the working directory: raw scans in `data/insitu_scans`, results in `results_*` folders. Run from the repository root with `src` on the path (or from inside `src`).
+All scripts take `--help`. Default paths are relative to the working directory: raw scans in `data/insitu_scans`, results in folders named `results_...`. Run from the repository root with `src` on the path (or from inside `src`).
 
 | Step | Command | Output |
 |---|---|---|
 | Time base and event detection | `python src/insitu_recon.py timeline --data data/insitu_scans --out results_v3` | `timeline.json`, `timeline_scans.csv` |
 | Short-scan window reconstruction | `python src/insitu_recon.py recon --data data/insitu_scans --out results_v3` | window volumes `<scan>_<window>_p<first>-<last>.tif` + `.json` |
-| Hole and section geometry | `python src/hole_measure.py --dir results_v3 --out results_hole` | `hole_summary.*`, `hole_rows_<window>.csv` |
+| Hole and section geometry | `python src/hole_measure.py --dir results_v3 --out results_hole` | `hole_summary.csv`, `hole_summary.json`, `hole_rows_<window>.csv` |
 | Analysis mask (check figures) | `python src/specimen_mask.py --dir results_v3 --out results_mask` | mask QC figures |
 | Difference series (steps, controls, post-fracture) | `python src/series_analysis.py --dir results_v3 --out results_v3/series_v5` | per-comparison slice profiles, `series_summary.csv` |
 | Hole-wall check of the registration | `python src/hole_wall_change.py --dir results_v3 --out results_holewall_v3 --kinds step-matched control` | wall-displacement terms per comparison |
@@ -45,14 +45,10 @@ All scripts take `--help`. Default paths are relative to the working directory: 
 
 Notes
 
-- `crack_pod.py pod --control-orientation step` builds the controls in the same subtraction order and angular offset as the step comparisons (window *j* of scan *k* minus the last window of scan *k*). This is the setting used in the article; the default `within` reproduces earlier runs.
+- `crack_pod.py pod --control-orientation step` builds the controls in the same subtraction order and angular offset as the step comparisons (window j of scan k minus the last window of scan k). This is the setting used in the article; the default `within` reproduces earlier runs.
 - `crack_pod.py pod --blur-sigma-px` blurs the crack-only projections with a Gaussian (detector pixels) before reconstruction. The value 0.8 px is the upper estimate from `blur_estimate.py`. Control comparisons carry no crack and are re-used from an unblurred run if their cache files are copied into the new `pairs/` folder.
 - All synthetic cracks are inserted into copies of the data in memory; measured projections and volumes are never modified.
 - `mask_diag.py` and `export_slab.py` are diagnostic tools used during development; `specimen_drawing.py` draws the specimen figure.
-
-## AI disclosure
-
-The analysis code was developed with the assistance of Claude (Anthropic); the authors reviewed, tested and validated all code and results.
 
 ## Licence
 
