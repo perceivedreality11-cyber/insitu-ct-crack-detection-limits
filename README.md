@@ -40,6 +40,11 @@ All scripts take `--help`. Default paths are relative to the working directory: 
 | Upper bounds with blurred kernels | `python src/bound_response.py --dir results_v3 --kernels results_pod_v6/kernels --kernel-tag _blur0.80x0.80 --series results_v3/series_v5 --out results_bounds_blur` | `response.json`, `bounds.csv` |
 | Thermocouple contribution to mismatched comparisons (check) | `python src/thermocouple_check.py --scan data/insitu_scans/0004_0 --dir results_v3 --out results_thermocouple` | `tc_projections.npz`, `tc_volumes.npz` |
 | Hole voxels in the mask (check) | `python src/hole_mask_check.py --dir results_v3 --hole-dir results_hole --out results_holemask` | `hole_mask_check.csv` |
+| Additional matched comparisons and no-crack statistics of all steps | the POD command above with `--out results_pod_v7 --kernel-dir results_pod_v3/kernels --extra-matched --step-nulls` | `pairs/step__*.json` (with `null` and `profile`), `step_nulls.csv` |
+| Crack responses for the other window ranges | `python src/bound_response.py --kernels results_pod_v3/kernels --window p0000-0556 --out results_bounds_w00` (and `--window p0245-0801 --out results_bounds_w01`) | `response.json` |
+| Matched comparisons as their own reference; bounds of all matched comparisons | `python src/matched_null.py --pairs results_pod_v7/pairs --summary results_pod_v7/pod_summary.json --response w00=results_bounds_w00/response.json --response w01=results_bounds_w01/response.json --response w02=results_bounds/response.json --out results_matched` | `matched_nulls.csv`, `matched_pod_*.csv`, `matched_bounds.csv` |
+| Sensitivity: uniform crack contrast | the POD command above with `--out results_pod_v8 --kernel-dir results_pod_v8/kernels --contrast-mode uniform` | as for the POD |
+| Sensitivity: 101-slice running median | the POD command above with `--out results_pod_v9 --kernel-dir results_pod_v3/kernels --median-window 101` | as for the POD |
 | Fracture surfaces of both halves | `python src/fracture_pair.py --root data/post_fracture --kv 110 --out results_fracture_v2` | height maps, roughness statistics |
 | Mating of the halves | `python src/fracture_mate.py --dir results_fracture_v2 --out results_fracture_mate` | `mate_summary.json` |
 

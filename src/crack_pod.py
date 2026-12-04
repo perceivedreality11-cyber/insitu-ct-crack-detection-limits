@@ -324,6 +324,7 @@ def pair_baseline(args, folder, mu_range, ref_tag, tgt_tag):
                         tgt_info=tgt_info, ref_info=ref_info)
     z = z_first + np.arange(D.shape[0])
     B.z = z
+    B.mw = int(getattr(args, "median_window", 51))
     B.core = valid & (z >= args.core[0]) & (z <= args.core[1])
     B.sd = float(anomaly(B, sumD)[B.core].std())
     return B
@@ -334,7 +335,7 @@ def anomaly(B, sumD):
     from scipy.ndimage import median_filter
     out = np.full(len(sumD), np.nan)
     m = sumD[B.valid] / B.n[B.valid]
-    out[B.valid] = m - median_filter(m, 51, mode="nearest")
+    out[B.valid] = m - median_filter(m, getattr(B, "mw", 51), mode="nearest")
     return out
 
 
@@ -413,7 +414,7 @@ def trial_statistics(B, Ksh, i0, args, scales):
         frac = float((cnt[vsl] / nsl[vsl]).max()) if vsl.any() else 0.0
         sumD = B.sumD.copy(); sumD[sl] += f * SK
         prof = sumD[B.valid] / B.n[B.valid]
-        an = np.full(len(sumD), np.nan); an[B.valid] = prof - median_filter(prof, 51, mode="nearest")
+        an = np.full(len(sumD), np.nan); an[B.valid] = prof - median_filter(prof, getattr(B, "mw", 51), mode="nearest")
         a_loc = an[sl][vsl]
         anom = float((-a_loc / B.sd).max()) if a_loc.size else 0.0
         dark = (Dsl + f * Ksl < B.thr_s) & mls
@@ -565,6 +566,21 @@ def cmd_pod(args):
                 continue
             controls += [(ws[-1], t) for t in ws[:-1]]
         log(f"controls in step orientation (window j of scan k minus the last window of scan k): {len(controls)}")
+    if getattr(args, "extra_matched", False):
+        # additional MATCHED step comparisons: window j of scan k minus window j of scan k-1 whenever both cover
+        # the same projections (the standard steps use the last window of scan k-1 as reference)
+        def wkey2(tag):
+            return window_key(json.loads((folder / f"{tag}.json").read_text(encoding="utf-8")))
+        have = set(steps)
+        extra = []
+        for a, b in zip(pre[:-1], pre[1:]):
+            refs = {wkey2(t): t for t in wins[a]}
+            for t in wins[b]:
+                r = refs.get(wkey2(t))
+                if r is not None and (r, t) not in have:
+                    extra.append((r, t))
+        steps = steps + extra
+        log(f"extra matched step comparisons (window j of scan k minus window j of scan k-1): {len(extra)}")
     if args.max_pairs:
         steps = steps[:args.max_pairs]; controls = controls[:args.max_pairs]
         log(f"QUICK TEST: only the first {args.max_pairs} step and control comparison(s); the numbers of this pass "
@@ -589,6 +605,12 @@ def cmd_pod(args):
     hole = locate_hole(vref, z_first, args.hole_z[0], args.hole_z[1], int(round(0.3 / vox)))
     r_h = hole_radius_vox(args, folder, hole, vox)
     contrast = np.clip(sm - hole["mu_void"], 0, None).astype(np.float32)
+    ctag = ""
+    if getattr(args, "contrast_mode", "map") == "uniform":
+        # sensitivity case: one uniform material-minus-void contrast instead of the smoothed attenuation map
+        contrast = np.full_like(contrast, float(hole["mu_material"] - hole["mu_void"]))
+        ctag = "_uniform"
+        log(f"uniform crack contrast {hole['mu_material'] - hole['mu_void']:.4f} 1/mm (material minus void)")
     del sm, vref
     zs0 = int(round(hole["slice"]))
 
@@ -639,7 +661,11 @@ def cmd_pod(args):
             "detector pixels before reconstruction")
     config = dict(version=5, registration='least squares, cross-section incl. faces', mask=getattr(args, 'mask_method', 'geometric'), surfaces={k: v["sites"] for k, v in surf.items()}, shapes=names, openings=np.round(openings, 6).tolist(),
                   w_ref_um=args.w_ref_um, k=args.k, smooth=args.smooth, core=list(args.core), kernel_ref=kref)
+    if getattr(args, "median_window", 51) != 51:
+        config["median_window"] = int(args.median_window)
     config_ctrl = dict(config)          # controls carry no crack: independent of the blur, re-usable
+    if ctag:
+        config["contrast_mode"] = "uniform"
     if btag:
         config["blur_px"] = list(blur)
 
@@ -652,7 +678,7 @@ def cmd_pod(args):
     rargs = SimpleNamespace(pad=args.pad, zchunk=16, batch=8)
 
     def kernel(sname, wk, site, ri):
-        f = kdir / f"K_{sname}_p{wk[0]:04d}-{wk[1]:04d}_z{site}_ring{ri}{btag}.npz"
+        f = kdir / f"K_{sname}_p{wk[0]:04d}-{wk[1]:04d}_z{site}_ring{ri}{btag}{ctag}.npz"
         if f.exists():
             return np.load(f)["K"].astype(np.float32)
         sc_name = types[wk]
@@ -740,7 +766,7 @@ def cmd_pod(args):
         f"{100 * Tg[0]:.4f} %, anomaly {Tg[1]:.2f} SD, region {Tg[2]:.0f} voxels")
 
     # ---- steps: insertion ----------------------------------------------------------------
-    trials, ver = [], []
+    trials, ver, step_nulls = [], [], []
     for pi, (ref_tag, tgt_tag) in enumerate(steps):
         f = cache / f"step__{tgt_tag}__minus__{ref_tag}.json"
         d = cached(f)
@@ -767,11 +793,23 @@ def cmd_pod(args):
             d = dict(config=config, rows=rows, verification=v_here)
             f.write_text(json.dumps(clean(d)), encoding="utf-8")
             del B, kept
+        if getattr(args, "step_nulls", False) and "null" not in d:
+            log(f"  baseline statistics (no crack) of {tgt_tag} minus {ref_tag}")
+            Bn = pair_baseline(args, folder, mu_range, ref_tag, tgt_tag)
+            d["null"] = null_statistics(Bn, args)
+            d["profile"] = dict(z=Bn.z.tolist(), n=Bn.n.tolist(), sumD=Bn.sumD.tolist())
+            f.write_text(json.dumps(clean(d)), encoding="utf-8")
+            del Bn
+        if "null" in d:
+            step_nulls.append(dict(reference=ref_tag, target=tgt_tag, **{k: d["null"][k] for k in
+                                   ("frac_max", "anom_max", "region_max", "sigma", "sigma_s", "sd_anomaly")}))
         trials += d["rows"]
         ver += d.get("verification", [])
 
     # ---- POD ----------------------------------------------------------------------------
     import pandas as pd
+    if step_nulls:
+        pd.DataFrame(step_nulls).to_csv(out / "step_nulls.csv", index=False, encoding="utf-8-sig")
     recs = []
     for r in trials:
         S = np.array(r["stats"], float)
@@ -1099,6 +1137,13 @@ def main():
     p.add_argument("--verify-um", type=float, default=3.0)
     p.add_argument("--max-pairs", type=int, default=0, help="quick test: use only the first n comparisons")
     p.add_argument("--redo", action="store_true")
+    p.add_argument("--extra-matched", action="store_true",
+                   help="add matched steps: window j of scan k minus window j of scan k-1 (same projections)")
+    p.add_argument("--step-nulls", action="store_true",
+                   help="store the no-crack statistics and slice-mean profile of every step comparison")
+    p.add_argument("--median-window", type=int, default=51, help="running-median length (slices) of the slice anomaly")
+    p.add_argument("--contrast-mode", choices=("map", "uniform"), default="map",
+                   help="crack contrast: smoothed attenuation map (default) or one uniform material-minus-void value")
 
     p = sub.add_parser("tradeoff"); common(p)
     p.add_argument("--scans", nargs=2, default=["0005_0", "0006_0"], help="two consecutive pre-fracture scans")
