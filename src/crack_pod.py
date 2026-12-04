@@ -318,7 +318,7 @@ def pair_baseline(args, folder, mu_range, ref_tag, tgt_tag):
     valid = n >= 100
     sumD = np.where(mask, D, 0).reshape(D.shape[0], -1).sum(1, dtype=np.float64)
     cnt = ((D < thr) & mask).reshape(D.shape[0], -1).sum(1).astype(np.float64)
-    B = SimpleNamespace(ref_tag=ref_tag, tgt_tag=tgt_tag, z_first=z_first, mask=mask, region=region if args.verify_full else None, D=D, Ds=Ds, shifts=shifts,
+    B = SimpleNamespace(ref_tag=ref_tag, tgt_tag=tgt_tag, z_first=z_first, mask=mask, minfo=minfo, region=region if args.verify_full else None, D=D, Ds=Ds, shifts=shifts,
                         thr=thr, thr_s=thr_s, sigma=sigma, sigma_s=sigma_s, n=n, valid=valid, sumD=sumD, cnt=cnt,
                         tgt=tgt if args.verify_full else None, ref=ref if args.verify_full else None,
                         tgt_info=tgt_info, ref_info=ref_info)
@@ -1084,6 +1084,65 @@ def cmd_selftest(args):
 
 
 # ----------------------------------------------------------------------------------------------
+
+def cmd_regions(args):
+    """Position, size and surroundings of the largest dark regions of selected comparisons (no inserted cracks)."""
+    from scipy import ndimage as ndi
+    import pandas as pd
+    import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
+    folder = Path(args.dir); out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
+    cfg = json.loads((folder / "recon_config.json").read_text(encoding="utf-8"))
+    args.verify_full = 0
+    rows = []
+    for pair in args.pairs:
+        ref_tag, tgt_tag = pair.split(":")
+        log(f"{tgt_tag} - {ref_tag}")
+        B = pair_baseline(args, folder, cfg["mu_range"], ref_tag, tgt_tag)
+        vox_mm = float(B.ref_info["voxel_mm"]); H = B.minfo["hole"]
+        dark = (B.Ds < B.thr_s) & B.mask
+        lab, n = ndi.label(dark, structure=np.ones((3, 3, 3)))
+        if n == 0:
+            continue
+        idx = np.arange(1, n + 1)
+        sizes = ndi.sum(dark, lab, index=idx)
+        com = np.array(ndi.center_of_mass(dark, lab, index=idx))
+        meanD = ndi.mean(B.Ds, lab, index=idx)
+        cz = com[:, 0] + B.z_first
+        ok = (cz >= args.core[0]) & (cz <= args.core[1]) & (sizes >= args.min_voxels)
+        order = idx[ok][np.argsort(-sizes[ok])][:args.top]
+        objs = ndi.find_objects(lab)
+        # in-plane distance (voxels) of every analysed voxel to the nearest voxel outside the analysis mask
+        for rank, k in enumerate(order, 1):
+            sl = objs[k - 1]; z0, z1 = sl[0].start, sl[0].stop
+            reg = lab[sl] == k
+            dist = np.stack([ndi.distance_transform_edt(B.mask[z]) for z in range(z0, z1)])
+            dist = dist[(slice(None),) + sl[1:]]
+            zc, yc, xc = com[k - 1]; zc_abs = zc + B.z_first
+            hole_col = H["col_a"] + H["col_b"] * yc
+            d_hole = np.hypot(xc - hole_col, zc_abs - H["slice"]) - H["r_vox"]
+            rows.append(dict(reference=ref_tag, target=tgt_tag, rank=rank, voxels=int(sizes[k - 1]),
+                             volume_mm3=float(sizes[k - 1] * vox_mm ** 3), centroid_slice=float(zc_abs),
+                             centroid_row=float(yc), centroid_col=float(xc), slices=f"{z0 + B.z_first}-{z1 - 1 + B.z_first}",
+                             rows=f"{sl[1].start}-{sl[1].stop - 1}", cols=f"{sl[2].start}-{sl[2].stop - 1}",
+                             mean_Ds=float(meanD[k - 1]), threshold_Ds=float(B.thr_s),
+                             dist_to_hole_wall_mm=float(d_hole * vox_mm), hole_slice=float(H["slice"]),
+                             min_dist_to_mask_edge_vox=float(dist[reg].min()), median_dist_to_mask_edge_vox=float(np.median(dist[reg]))))
+            if rank == 1:
+                zi, yi = int(round(zc)), int(round(yc))
+                fig, ax = plt.subplots(1, 2, figsize=(10, 4.5))
+                for a_, img, m_, ttl in [(ax[0], B.Ds[zi], lab[zi] == k, f"slice {zi + B.z_first}"),
+                                         (ax[1], B.Ds[:, yi, :], lab[:, yi, :] == k, f"row {yi} (slices vertical)")]:
+                    a_.imshow(img, cmap="gray", vmin=-0.015, vmax=0.015, origin="lower" if a_ is ax[1] else "upper")
+                    if m_.any():
+                        a_.contour(m_, levels=[0.5], colors="r", linewidths=0.8, origin="lower" if a_ is ax[1] else "upper")
+                    a_.set_title(ttl)
+                fig.suptitle(f"{tgt_tag} - {ref_tag}: largest dark region, {int(sizes[k - 1])} voxels")
+                fig.tight_layout(); fig.savefig(out / f"region__{tgt_tag}__minus__{ref_tag}.png", dpi=150); plt.close(fig)
+        del B
+    pd.DataFrame(rows).to_csv(out / "regions.csv", index=False, encoding="utf-8-sig")
+    log(f"written {out / 'regions.csv'}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -1155,11 +1214,19 @@ def main():
     p.add_argument("--exposure-s", type=float, default=0.4)
     p.add_argument("--vendor-z", type=int, nargs="*", default=[430, 440, 450, 460, 470])
 
+    p = sub.add_parser("regions"); common(p)
+    p.add_argument("--pairs", nargs="+", required=True, help="reference_tag:target_tag")
+    p.add_argument("--core", type=int, nargs=2, default=(200, 700))
+    p.add_argument("--block", type=int, default=64)
+    p.add_argument("--hole-z", type=int, nargs=2, default=(360, 550))
+    p.add_argument("--median-window", type=int, default=51)
+    p.add_argument("--top", type=int, default=5)
+
     p = sub.add_parser("selftest")
     p.add_argument("--device", default="auto")
 
     args = ap.parse_args()
-    {"pod": cmd_pod, "tradeoff": cmd_tradeoff, "selftest": cmd_selftest}[args.cmd](args)
+    {"pod": cmd_pod, "tradeoff": cmd_tradeoff, "regions": cmd_regions, "selftest": cmd_selftest}[args.cmd](args)
 
 
 if __name__ == "__main__":
