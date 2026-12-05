@@ -1143,6 +1143,57 @@ def cmd_regions(args):
     log(f"written {out / 'regions.csv'}")
 
 
+def cmd_zonemap(args):
+    """Where in the cross-section a slice-mean change sits: sums of D (no inserted crack) per slice and per
+    lateral bin (distance from the hole axis across the width) and per thickness bin, plus slab-mean maps."""
+    from scipy import ndimage as ndi
+    import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
+    folder = Path(args.dir); out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
+    cfg = json.loads((folder / "recon_config.json").read_text(encoding="utf-8"))
+    args.verify_full = 0
+    for pair in args.pairs:
+        ref_tag, tgt_tag = pair.split(":")
+        f = out / f"zonemap__{tgt_tag}__minus__{ref_tag}.npz"
+        if f.exists() and not args.redo:
+            log(f"exists: {f.name}"); continue
+        log(f"{tgt_tag} - {ref_tag}")
+        B = pair_baseline(args, folder, cfg["mu_range"], ref_tag, tgt_tag)
+        vox = float(B.ref_info["voxel_mm"]); H = B.minfo["hole"]
+        nz, ny, nx = B.D.shape
+        rr = np.arange(ny, dtype=np.float64)[:, None]; cc = np.arange(nx, dtype=np.float64)[None, :]
+        xrel = (cc - (H["col_a"] + H["col_b"] * rr)) * vox                       # mm across the width, 0 = hole axis
+        nxb = int(round(2 * args.xmax_mm / args.bin_mm))
+        xb = np.clip(np.floor((xrel + args.xmax_mm) / args.bin_mm).astype(int), 0, nxb - 1)
+        rb = np.clip((np.broadcast_to(rr, (ny, nx)) * vox / args.bin_mm).astype(int), 0, None)
+        nrb = int(rb.max()) + 1
+        Sx = np.zeros((nz, nxb)); Nx = np.zeros((nz, nxb)); Sr = np.zeros((nz, nrb)); Nr = np.zeros((nz, nrb))
+        for k in range(nz):
+            m = B.mask[k]
+            if not m.any():
+                continue
+            d = B.D[k][m]
+            Sx[k] = np.bincount(xb[m], weights=d, minlength=nxb); Nx[k] = np.bincount(xb[m], minlength=nxb)
+            Sr[k] = np.bincount(rb[m], weights=d, minlength=nrb); Nr[k] = np.bincount(rb[m], minlength=nrb)
+        maps = {}
+        for a, b in args.slabs:
+            i0, i1 = a - B.z_first, b - B.z_first + 1
+            s_ = np.where(B.mask[i0:i1], B.D[i0:i1], 0).sum(0); n_ = B.mask[i0:i1].sum(0)
+            maps[f"map_{a}_{b}"] = np.where(n_ > 0, s_ / np.maximum(n_, 1), np.nan).astype(np.float32)
+        np.savez_compressed(f, z=B.z, Sx=Sx, Nx=Nx, Sr=Sr, Nr=Nr, x_edges_mm=-args.xmax_mm + args.bin_mm * np.arange(nxb + 1),
+                            r_bin_mm=args.bin_mm, vox_mm=vox, hole_slice=H["slice"], hole_col_a=H["col_a"], hole_col_b=H["col_b"],
+                            hole_r_vox=H["r_vox"], sigma=B.sigma, **maps)
+        fig, ax = plt.subplots(1, len(maps), figsize=(4.2 * len(maps), 4))
+        ax = np.atleast_1d(ax)
+        for a_, (k, mp) in zip(ax, maps.items()):
+            sm = ndi.gaussian_filter(np.nan_to_num(mp), 4) / np.maximum(ndi.gaussian_filter((~np.isnan(mp)).astype(float), 4), 1e-6)
+            sm[np.isnan(mp)] = np.nan
+            a_.imshow(sm, cmap="RdBu", vmin=-0.004, vmax=0.004); a_.set_title(k.replace("map_", "slices ").replace("_", "-"))
+        fig.suptitle(f"{tgt_tag} - {ref_tag}: slab-mean D (Gaussian 4 px), mm-1")
+        fig.tight_layout(); fig.savefig(out / f"zonemap__{tgt_tag}__minus__{ref_tag}.png", dpi=120); plt.close(fig)
+        del B
+    log("done")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -1222,11 +1273,25 @@ def main():
     p.add_argument("--median-window", type=int, default=51)
     p.add_argument("--top", type=int, default=5)
 
+    p = sub.add_parser("zonemap"); common(p)
+    p.add_argument("--pairs", nargs="+", required=True, help="reference_tag:target_tag")
+    p.add_argument("--core", type=int, nargs=2, default=(200, 700))
+    p.add_argument("--block", type=int, default=64)
+    p.add_argument("--hole-z", type=int, nargs=2, default=(360, 550))
+    p.add_argument("--median-window", type=int, default=51)
+    p.add_argument("--bin-mm", type=float, default=0.125)
+    p.add_argument("--xmax-mm", type=float, default=2.5)
+    p.add_argument("--slabs", type=int, nargs=2, action="append", default=None,
+                   help="slab for a mean map (first and last slice); repeatable")
+    p.add_argument("--redo", action="store_true")
+
     p = sub.add_parser("selftest")
     p.add_argument("--device", default="auto")
 
     args = ap.parse_args()
-    {"pod": cmd_pod, "tradeoff": cmd_tradeoff, "regions": cmd_regions, "selftest": cmd_selftest}[args.cmd](args)
+    if getattr(args, "cmd", "") == "zonemap" and not args.slabs:
+        args.slabs = [(440, 459), (360, 379), (480, 499), (520, 539)]
+    {"pod": cmd_pod, "tradeoff": cmd_tradeoff, "regions": cmd_regions, "zonemap": cmd_zonemap, "selftest": cmd_selftest}[args.cmd](args)
 
 
 if __name__ == "__main__":

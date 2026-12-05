@@ -45,6 +45,9 @@ All scripts take `--help`. Default paths are relative to the working directory: 
 | Matched comparisons as their own reference; bounds of all matched comparisons | `python src/matched_null.py --pairs results_pod_v7/pairs --summary results_pod_v7/pod_summary.json --response w00=results_bounds_w00/response.json --response w01=results_bounds_w01/response.json --response w02=results_bounds/response.json --out results_matched` | `matched_nulls.csv`, `matched_pod_*.csv`, `matched_bounds.csv` |
 | Sensitivity: uniform crack contrast | the POD command above with `--out results_pod_v8 --kernel-dir results_pod_v8/kernels --contrast-mode uniform` | as for the POD |
 | Sensitivity: 101-slice running median | the POD command above with `--out results_pod_v9 --kernel-dir results_pod_v3/kernels --median-window 101` | as for the POD |
+| Location of the largest dark regions (check) | `python src/crack_pod.py regions --dir results_v3 --out results_regions --pairs <ref_tag>:<target_tag> ...` | `regions.csv`, `region__*.png` |
+| Lateral, thickness and slice distribution of a difference (check) | `python src/crack_pod.py zonemap --dir results_v3 --out results_zonemap --pairs <ref_tag>:<target_tag> ...` | `zonemap__*.npz`, `zonemap__*.png` |
+| Row profiles of the projections (detector check) | `python src/detector_rows.py --data data/insitu_scans --out results_detector_rows` | `rows.npz`, `rows_diff.png` |
 | Fracture surfaces of both halves | `python src/fracture_pair.py --root data/post_fracture --kv 110 --out results_fracture_v2` | height maps, roughness statistics |
 | Mating of the halves | `python src/fracture_mate.py --dir results_fracture_v2 --out results_fracture_mate` | `mate_summary.json` |
 
