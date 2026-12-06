@@ -48,6 +48,8 @@ All scripts take `--help`. Default paths are relative to the working directory: 
 | Location of the largest dark regions (check) | `python src/crack_pod.py regions --dir results_v3 --out results_regions --pairs <ref_tag>:<target_tag> ...` | `regions.csv`, `region__*.png` |
 | Lateral, thickness and slice distribution of a difference (check) | `python src/crack_pod.py zonemap --dir results_v3 --out results_zonemap --pairs <ref_tag>:<target_tag> ...` | `zonemap__*.npz`, `zonemap__*.png` |
 | Row profiles of the projections (detector check) | `python src/detector_rows.py --data data/insitu_scans --out results_detector_rows` | `rows.npz`, `rows_diff.png` |
+| Orientation of the fracture halves and fracture height per ligament | `python src/fracture_orientation.py --dir results_v3 --fracture-dir results_fracture_v2 --out results_post_fracture` | `fracture_orientation.json` |
+| Voids below the fracture surface per ligament (post-fracture CT) | `python src/post_fracture_damage.py --vol <half volume .raw> --label 301-110kV --fracture-dir results_fracture_v2 --width-sign -1 --out results_post_fracture` | `<label>_depth_profile.csv`, `.png` |
 | Fracture surfaces of both halves | `python src/fracture_pair.py --root data/post_fracture --kv 110 --out results_fracture_v2` | height maps, roughness statistics |
 | Mating of the halves | `python src/fracture_mate.py --dir results_fracture_v2 --out results_fracture_mate` | `mate_summary.json` |
 
