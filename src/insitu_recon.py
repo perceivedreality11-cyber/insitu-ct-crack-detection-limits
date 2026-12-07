@@ -762,8 +762,10 @@ def cmd_recon(args):
     lt = tl.get("load_log") or {}
 
     Ldf = None
-    if lt.get("file"):
+    if lt.get("file") and Path(lt["file"]).exists():
         Ldf, _ = read_log(Path(lt["file"]), tz, lt.get("t0"))
+    elif lt.get("file"):
+        log(f"load log not found ({lt['file']}): window loads not added")
 
     run_cfg_p = out / "recon_config.json"
     run_cfg = json.loads(run_cfg_p.read_text(encoding="utf-8")) if run_cfg_p.exists() else {}
@@ -800,7 +802,17 @@ def cmd_recon(args):
                 continue
         flat, dark = scan.flat_dark()
         ring_prof = None
-        if not args.no_ring:
+        if getattr(args, "ring_from", None):
+            if getattr(args, "_ring_cache", None) is None:
+                rs = next(s_ for s_ in list_scans(args.data, [args.ring_from]))
+                rf, rd = rs.flat_dark()
+                rfi = frac.get(rs.name)
+                rus = (rfi - args.margin) if rfi is not None else rs.n
+                rix = [i for i in range(0, rus, 4) if i in rs.proj]
+                args._ring_cache = ring_profile(rs, rix, rf, rd, args.ring_width)
+                log(f"common ring profile from scan {rs.name} ({len(rix)} projections), used for every scan")
+            ring_prof = args._ring_cache
+        elif not args.no_ring:
             ridx = [i for i in range(0, usable, 4) if i in scan.proj]
             t = time.time()
             ring_prof = ring_profile(scan, ridx, flat, dark, args.ring_width)
@@ -852,7 +864,8 @@ def cmd_recon(args):
                         rotation_centre_px=cor, rot_sign=args.rot_sign, parker_sign=args.parker_sign,
                         grid_shift_px=list(geo.shift_px), voxel_mm=scan.voxel,
                         slices=[z_list[0], z_list[-1]], crop_rows_cols=list(crop),
-                        ring_correction=("column offsets from every 4th projection of the usable scan"
+                        ring_correction=(f"common column offsets from scan {args.ring_from}" if getattr(args, "ring_from", None)
+                                         else "column offsets from every 4th projection of the usable scan"
                                          if not args.no_ring else "off"), truncation_pad_px=args.pad,
                         mu_units="1/mm (linear attenuation, uncalibrated polychromatic)")
             tm = models.get(scan.name)
@@ -953,6 +966,7 @@ def main():
     p.add_argument("--shift-px", type=float, nargs=2, default=(0.0, 0.0), metavar=("DROW", "DCOL"),
                    help="shift of the output grid in voxels (default 0 0 = rotation axis at centre)")
     p.add_argument("--no-ring", action="store_true")
+    p.add_argument("--ring-from", help="use the ring profile of this scan (e.g. 0004_0) for every scan")
     p.add_argument("--ring-width", type=int, default=15)
     p.add_argument("--pad", type=int, default=256, help="edge extension (px) against truncation")
     p.add_argument("--batch", type=int, default=8, help="projections per GPU batch")
