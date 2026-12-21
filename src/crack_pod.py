@@ -1181,7 +1181,12 @@ def cmd_zonemap(args):
             maps[f"map_{a}_{b}"] = np.where(n_ > 0, s_ / np.maximum(n_, 1), np.nan).astype(np.float32)
         np.savez_compressed(f, z=B.z, Sx=Sx, Nx=Nx, Sr=Sr, Nr=Nr, x_edges_mm=-args.xmax_mm + args.bin_mm * np.arange(nxb + 1),
                             r_bin_mm=args.bin_mm, vox_mm=vox, hole_slice=H["slice"], hole_col_a=H["col_a"], hole_col_b=H["col_b"],
-                            hole_r_vox=H["r_vox"], sigma=B.sigma, **maps)
+                            hole_r_vox=H["r_vox"], sigma=B.sigma,
+                            shift_z_from=np.array([s_["z_from"] for s_ in B.shifts]) + B.z_first,
+                            shift_z_to=np.array([s_["z_to"] for s_ in B.shifts]) + B.z_first,
+                            shift_dz=np.array([s_["dz"] for s_ in B.shifts]), shift_dy=np.array([s_["dy"] for s_ in B.shifts]),
+                            shift_dx=np.array([s_["dx"] for s_ in B.shifts]),
+                            shift_refined=np.array([s_["refined"] for s_ in B.shifts]), **maps)
         fig, ax = plt.subplots(1, len(maps), figsize=(4.2 * len(maps), 4))
         ax = np.atleast_1d(ax)
         for a_, (k, mp) in zip(ax, maps.items()):
