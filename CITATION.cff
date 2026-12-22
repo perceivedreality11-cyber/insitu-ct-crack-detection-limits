@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: "Analysis code for retrospective time-resolved analysis of continuous-loading in situ X-ray CT with quantified crack detection limits"
+version: "1.1.0"
+date-released: "2026-12-22"
+license: MIT
+repository-code: "https://github.com/perceivedreality11-cyber/insitu-ct-crack-detection-limits"
+authors:
+  - family-names: "Xu"
+    given-names: "Yiwei"
+    affiliation: "School of Instrument Science and Optoelectronic Engineering, Nanchang Hangkong University"
+  - family-names: "Ao"
+    given-names: "Bo"
+    affiliation: "School of Instrument Science and Optoelectronic Engineering, Nanchang Hangkong University"
+keywords:
+  - X-ray computed tomography
+  - in situ testing
+  - short-scan reconstruction
+  - probability of detection
+  - ceramic matrix composites

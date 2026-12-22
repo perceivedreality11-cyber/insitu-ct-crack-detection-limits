@@ -65,6 +65,10 @@ Notes
 - All synthetic cracks are inserted into copies of the data in memory; measured projections and volumes are never modified.
 - `mask_diag.py` and `export_slab.py` are diagnostic tools used during development; `specimen_drawing.py` draws the specimen figure.
 
+## Citing
+
+Please cite the archived version listed on Zenodo; the metadata are in `CITATION.cff`.
+
 ## Licence
 
 MIT, see `LICENSE`.

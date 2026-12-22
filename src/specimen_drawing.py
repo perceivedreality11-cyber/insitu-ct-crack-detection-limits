@@ -11,6 +11,9 @@ import matplotlib.pyplot as plt
 from matplotlib import font_manager
 from matplotlib.patches import Arc, Circle
 
+if len(sys.argv) > 1 and sys.argv[1] in ("-h", "--help"):
+    print(__doc__ + "\n\nusage: specimen_drawing.py [cn|en] [output name without extension]")
+    raise SystemExit
 LANG = sys.argv[1] if len(sys.argv) > 1 else "cn"
 OUT = sys.argv[2] if len(sys.argv) > 2 else f"specimen_drawing_{LANG}"
 
