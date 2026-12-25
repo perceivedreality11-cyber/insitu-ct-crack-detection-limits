@@ -53,6 +53,7 @@ All scripts take `--help`. Default paths are relative to the working directory: 
 | Vendor full-scan reconstructions on the same grid | `python src/vendor_volume.py --data data/insitu_scans --ref-dir results_v3 --out results_vendor --scans 0000_0 0001_0 ...` | volumes for zonemap |
 | Crack response per crack plane | `python src/plane_response.py --dir results_v3 --kernels results_pod_v3/kernels --out results_plane_response` | `plane_response.csv` |
 | Row profiles of the projections (detector check) | `python src/detector_rows.py --data data/insitu_scans --out results_detector_rows` | `rows.npz`, `rows_diff.png` |
+| Force decreases during loading and axial tracking of the specimen in the projections | `python src/force_decreases.py --data data/insitu_scans --timeline results_v3 --out results_force` | `decreases.csv`, `rise_onsets.csv`, `tracking.csv`, `tracking_fit.csv` |
 | Orientation of the fracture halves and fracture height per ligament | `python src/fracture_orientation.py --dir results_v3 --fracture-dir results_fracture_v2 --out results_post_fracture` | `fracture_orientation.json` |
 | Voids below the fracture surface per ligament (post-fracture CT) | `python src/post_fracture_damage.py --vol <half volume .raw> --label 301-110kV --fracture-dir results_fracture_v2 --width-sign -1 --out results_post_fracture` | `<label>_depth_profile.csv`, `.png` |
 | Fracture surfaces of both halves | `python src/fracture_pair.py --root data/post_fracture --kv 110 --out results_fracture_v2` | height maps, roughness statistics |

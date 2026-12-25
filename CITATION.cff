@@ -2,8 +2,8 @@ cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 type: software
 title: "Analysis code for retrospective time-resolved analysis of continuous-loading in situ X-ray CT with quantified crack detection limits"
-version: "1.1.0"
-date-released: "2026-12-22"
+version: "1.2.0"
+date-released: "2026-12-24"
 license: MIT
 repository-code: "https://github.com/perceivedreality11-cyber/insitu-ct-crack-detection-limits"
 authors:
