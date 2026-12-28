@@ -12,7 +12,9 @@ hole plane) and footprint, the script reports
   pod_hi, ci_lo, ci_hi  POD at the largest tested opening with its two-sided 95 % Clopper-Pearson interval
 Matched = target window covering the same projection range as the reference (w02, 490-1046).
 Trials at different planes of one comparison share its background, so the intervals assume an
-independence that does not strictly hold and understate the uncertainty in this respect.
+independence that does not hold (w* depends mainly on the crack plane) and overstate the precision.
+The article therefore reports a50 and a90 only, as empirical values for the tested planes; the
+a90/95 and Clopper-Pearson columns are given for information and are not used in it.
 
 Run:  python pod_ci.py --trials results_pod_v5/pod_trials.csv --out results_pod_v5/pod_ci.csv
 """

@@ -25,7 +25,11 @@ Sub-commands
             4. three statistics, the same ones the series analysis uses: largest per-slice dark
                fraction, most negative per-slice anomaly (in SD), largest connected dark region;
             5. decision thresholds = the most extreme value of each statistic in the within-step
-               control comparisons (no load change, so no new damage) over the core slices;
+               control comparisons over the core slices. Reference and target of a control are two
+               windows of the same scan. The specimen was loaded continuously, so the load changed
+               between the two windows; the controls are assumed, not known, to contain no new
+               damage (any such damage raises the thresholds). control_sets.py compares thresholds
+               from all controls with thresholds from the controls of one window type;
             6. smallest detected opening w* per trial -> empirical POD(w), a50, a90 and the
                one-sided 95 % upper bound a90/95 (order statistics; cluster bootstrap over
                comparisons as a check).
@@ -554,7 +558,7 @@ def cmd_pod(args):
     if getattr(args, "control_orientation", "within") == "step":
         # Controls in the SAME orientation and angular offset as the step comparisons: a step is
         # window j of scan k minus the last window of scan k-1, so the control is window j of scan k
-        # minus the last window of scan k (no load change). Only scans whose last window covers the
+        # minus the last window of scan k (same scan; loading continued). Only scans whose last window covers the
         # same projections as the step references are used (scan 0007 ends with 295-851 and is left out).
         def wkey(tag):
             return window_key(json.loads((folder / f"{tag}.json").read_text(encoding="utf-8")))

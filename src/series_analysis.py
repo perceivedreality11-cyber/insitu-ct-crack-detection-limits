@@ -6,7 +6,7 @@ Runs analyze_windows.py over the whole scan series and collects one summary tabl
 
 Comparisons
   step     : every window of scan k  minus  the last window of scan k-1
-  control  : last window of scan k   minus  the first window of scan k (same load step)
+  control  : last window of scan k   minus  the first window of scan k (same scan; loading continued during it)
 The comparison of the post-fracture scan with the last pre-fracture window acts as a
 positive control (a real, fully opened crack must be detected).
 
